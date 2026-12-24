@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	pkgresource "github.com/pulumi/pulumi/pkg/v3/resource"
@@ -603,4 +605,29 @@ func TestMergeAnalyzerConfig(t *testing.T) {
 		_, hasB := base["p"].Properties["b"]
 		assert.False(t, hasB, "base properties should not be mutated")
 	})
+}
+
+// TestPreviewChangesCoversEverySnapshotField fails when deploy.Snapshot or deploy.SnapshotMetadata gets a field that
+// PreviewChanges neither covers nor deliberately ignores.
+func TestPreviewChangesCoversEverySnapshotField(t *testing.T) {
+	t.Parallel()
+
+	fieldNames := func(typ reflect.Type) []string {
+		names := make([]string, 0, typ.NumField())
+		for field := range typ.Fields() {
+			names = append(names, field.Name)
+		}
+		return names
+	}
+
+	// The steps cover Resources, and Extensions through the resources that reference them. writeChangesBase covers
+	// PendingOperations and Metadata. The CLI covers SecretsManager.
+	covered := []string{"Resources", "Extensions", "PendingOperations", "Metadata", "SecretsManager"}
+	// Every update rewrites Manifest. Only an update with UpdateOptions.Snippets changes Snippets.
+	ignored := []string{"Manifest", "Snippets"}
+	require.ElementsMatch(t, slices.Concat(covered, ignored), fieldNames(reflect.TypeFor[deploy.Snapshot]()))
+
+	// writeChangesBase covers both fields.
+	require.ElementsMatch(t, []string{"IntegrityErrorMetadata", "ManualEditMetadata"},
+		fieldNames(reflect.TypeFor[deploy.SnapshotMetadata]()))
 }
